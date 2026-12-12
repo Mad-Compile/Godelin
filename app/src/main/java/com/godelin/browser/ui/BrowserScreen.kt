@@ -218,11 +218,16 @@ fun BrowserScreen() {
         isLoading = false
     }
 
-    BackHandler(enabled = showMenu || showTabs || showCosmetics || activeWebView?.canGoBack() == true) {
+    BackHandler(enabled = showMenu || showTabs || showCosmetics || showBookmarks || showHistory || showRecentlyClosed || showFindDialog || showGroupDialog || activeWebView?.canGoBack() == true) {
         when {
             showMenu -> showMenu = false
             showTabs -> showTabs = false
             showCosmetics -> showCosmetics = false
+            showBookmarks -> showBookmarks = false
+            showHistory -> showHistory = false
+            showRecentlyClosed -> showRecentlyClosed = false
+            showFindDialog -> showFindDialog = false
+            showGroupDialog -> showGroupDialog = false
             else -> activeWebView?.goBack()
         }
     }
@@ -578,6 +583,9 @@ private fun TabsOverview(
                         IconButton(onClick = { onClose(tab.id) }, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "Close tab", tint = if (selected) Color(0xFF24564D) else Color(0xFFCFD8D4), modifier = Modifier.size(18.dp))
                         }
+                    }
+                    if (tab.groupName.isNotBlank()) {
+                        Text(tab.groupName, color = if (selected) Color(0xFF24564D) else Color(0xFFBDEFE4), fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp, bottom = 5.dp), maxLines = 1)
                     }
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(0.82f).clip(RoundedCornerShape(18.dp))
