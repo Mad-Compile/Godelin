@@ -290,6 +290,7 @@ fun BrowserScreen() {
                         addressFocusRequester.requestFocus()
                         keyboard?.show()
                     },
+                    onOpenBookmarks = { showBookmarks = true; bookmarksVersion++ },
                     wallpaperId = cosmetics.wallpaperId,
                     accentId = cosmetics.accentId,
                     wallpaperBitmap = wallpaperBitmap
