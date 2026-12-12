@@ -53,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val canvas = Color(0xFF050608)
 private val chromeBackground = Color(0xFFF2F9F7)
@@ -650,6 +651,8 @@ private fun BrowserWebView(
     onTitle: (String) -> Unit,
     onProgress: (Int) -> Unit
 ) {
+    val adBlockingFlag = remember { AtomicBoolean(adBlockingEnabled) }
+    SideEffect { adBlockingFlag.set(adBlockingEnabled) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -667,7 +670,7 @@ private fun BrowserWebView(
                         return scheme != "https" && scheme != "http"
                     }
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
-                        return if (adBlockingEnabled && AdBlocker.shouldBlock(request.url, request.isForMainFrame)) {
+                        return if (adBlockingFlag.get() && AdBlocker.shouldBlock(request.url, request.isForMainFrame)) {
                             AdBlocker.emptyResponse()
                         } else {
                             super.shouldInterceptRequest(view, request)
