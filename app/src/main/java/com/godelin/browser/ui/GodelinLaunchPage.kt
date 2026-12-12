@@ -51,6 +51,7 @@ fun GodelinLaunchPage(
     onNavigate: (String) -> Unit,
     onAddShortcut: () -> Unit,
     onSearch: () -> Unit,
+    onOpenBookmarks: () -> Unit,
     wallpaperId: String = "aurora",
     accentId: String = "mint",
     wallpaperBitmap: ImageBitmap? = null
@@ -90,7 +91,7 @@ fun GodelinLaunchPage(
                 Shortcut("Add new",Icons.Default.Add,accentColor,Modifier.weight(1f),onAddShortcut)
                 Shortcut("YouTube",Icons.Default.PlayArrow,launchPink,Modifier.weight(1f)){onNavigate("youtube.com")}
                 Shortcut("Wikipedia",Icons.Default.Language,launchBlue,Modifier.weight(1f)){onNavigate("wikipedia.org")}
-                Shortcut("Bookmarks",Icons.Default.BookmarkBorder,accentColor,Modifier.weight(1f)){onNavigate("https://www.google.com")}
+                Shortcut("Bookmarks",Icons.Default.BookmarkBorder,accentColor,Modifier.weight(1f),onOpenBookmarks)
             }
             Spacer(Modifier.height(24.dp))
             Text("Your browser,\nwithout the noise.",color=launchText,fontSize=29.sp,lineHeight=35.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1).sp)
