@@ -15,15 +15,14 @@ object AdBlocker {
         "googleadservices.com",
         "adservice.google.com",
         "adnxs.com",
-        " taboola.com".trim(),
+        "taboola.com",
         "outbrain.com",
         "adsrvr.org",
         "adform.net",
         "criteo.com",
         "scorecardresearch.com",
         "quantserve.com",
-        "amazon-adsystem.com",
-        " تبلیغات.example".replace(" تبلیغات.example", "ads.example")
+        "amazon-adsystem.com"
     )
 
     fun shouldBlock(uri: Uri, isMainFrame: Boolean): Boolean {
