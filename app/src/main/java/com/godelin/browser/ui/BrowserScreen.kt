@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.godelin.browser.privacy.AdBlocker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
@@ -91,6 +92,8 @@ fun BrowserScreen() {
     val addressFocusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     var cosmetics by remember(context) { mutableStateOf(loadCosmetics(context)) }
+    val privacyPreferences = remember(context) { context.getSharedPreferences("godelin_privacy", android.content.Context.MODE_PRIVATE) }
+    var adBlockingEnabled by remember(context) { mutableStateOf(privacyPreferences.getBoolean("ad_blocking_enabled", true)) }
     val wallpaperBitmap = rememberWallpaperBitmap(cosmetics.wallpaperUri)
     val updatePreferences = remember(context) {
         context.getSharedPreferences("godelin_updates", android.content.Context.MODE_PRIVATE)
@@ -269,6 +272,7 @@ fun BrowserScreen() {
                 BrowserWebView(
                     initialUrl = tab.url,
                     isActive = tab.id == activeTabId,
+                    adBlockingEnabled = adBlockingEnabled,
                     onCreated = { view -> webViews[tab.id] = view },
                     onPageStarted = { url ->
                         updateTab(tab.id) { it.copy(url = url) }
@@ -323,6 +327,16 @@ fun BrowserScreen() {
             Spacer(Modifier.height(12.dp))
             SheetAction(Icons.Default.Add, "New tab", "Start a separate browsing session") { showMenu = false; addTab() }
             SheetAction(Icons.Default.Tab, "All tabs", "Switch between open pages") { showMenu = false; showTabs = true }
+            SheetToggleAction(
+                icon = Icons.Default.Shield,
+                title = "Block ads and trackers",
+                subtitle = "Blocks requests to known ad and tracking hosts",
+                checked = adBlockingEnabled,
+                onCheckedChange = { enabled ->
+                    adBlockingEnabled = enabled
+                    privacyPreferences.edit().putBoolean("ad_blocking_enabled", enabled).apply()
+                }
+            )
             SheetAction(Icons.Default.Palette, "Cosmetics", "Choose your new-tab background and accent") { showMenu = false; showCosmetics = true }
             SheetAction(Icons.Default.ArrowForward, "Forward page", "Move to the next page in this tab") { showMenu = false; activeWebView?.goForward() }
             SheetAction(Icons.Default.Refresh, "Reload page", "Refresh the current website") { showMenu = false; activeWebView?.reload() }
@@ -584,6 +598,30 @@ private fun FooterAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
+private fun SheetToggleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(raised), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = secondary, fontSize = 11.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
 private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 22.dp, vertical = 12.dp),
@@ -605,6 +643,7 @@ private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 private fun BrowserWebView(
     initialUrl: String,
     isActive: Boolean,
+    adBlockingEnabled: Boolean,
     onCreated: (WebView) -> Unit,
     onPageStarted: (String) -> Unit,
     onPageFinished: (String) -> Unit,
@@ -626,6 +665,13 @@ private fun BrowserWebView(
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val scheme = request.url.scheme?.lowercase()
                         return scheme != "https" && scheme != "http"
+                    }
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                        return if (adBlockingEnabled && AdBlocker.shouldBlock(request.url, request.isForMainFrame)) {
+                            AdBlocker.emptyResponse()
+                        } else {
+                            super.shouldInterceptRequest(view, request)
+                        }
                     }
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { onPageStarted(url) }
                     override fun onPageFinished(view: WebView, url: String) { onPageFinished(url) }
