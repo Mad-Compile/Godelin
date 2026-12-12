@@ -49,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.godelin.browser.privacy.AdBlocker
+import com.godelin.browser.data.BrowserLibrary
+import com.godelin.browser.data.SavedPage
+import android.webkit.WebSettings
+import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
@@ -72,7 +76,8 @@ private val accentInk = Color(0xFF17191C)
 private data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "New tab",
-    val url: String = ""
+    val url: String = "",
+    val groupName: String = ""
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,6 +94,18 @@ fun BrowserScreen() {
     var showUpdateSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showCosmetics by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showRecentlyClosed by remember { mutableStateOf(false) }
+    var showFindDialog by remember { mutableStateOf(false) }
+    var showGroupDialog by remember { mutableStateOf(false) }
+    var groupNameInput by remember { mutableStateOf("") }
+    var findQuery by remember { mutableStateOf("") }
+    var desktopMode by remember { mutableStateOf(false) }
+    var readerMode by remember { mutableStateOf(false) }
+    var bookmarksVersion by remember { mutableIntStateOf(0) }
+    var historyVersion by remember { mutableIntStateOf(0) }
+    var closedVersion by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val addressFocusRequester = remember { FocusRequester() }
     val context = LocalContext.current
@@ -139,6 +156,7 @@ fun BrowserScreen() {
             else -> "https://www.google.com/search?q=" + URLEncoder.encode(value, "UTF-8")
         }
         updateTab(activeTabId) { it.copy(url = destination, title = destination) }
+        readerMode = false
         webViews[activeTabId]?.loadUrl(destination)
         address = destination
         progress = 0f
@@ -159,6 +177,9 @@ fun BrowserScreen() {
     fun closeTab(id: String) {
         val index = tabs.indexOfFirst { it.id == id }
         if (index < 0) return
+        val closing = tabs[index]
+        if (closing.url.isNotBlank()) BrowserLibrary.addRecentlyClosed(context, SavedPage(closing.title, closing.url))
+        closedVersion++
         webViews.remove(id)?.let { view ->
             view.stopLoading()
             (view.parent as? ViewGroup)?.removeView(view)
@@ -274,6 +295,8 @@ fun BrowserScreen() {
                     initialUrl = tab.url,
                     isActive = tab.id == activeTabId,
                     adBlockingEnabled = adBlockingEnabled,
+                    desktopMode = desktopMode,
+                    readerMode = readerMode && tab.id == activeTabId,
                     onCreated = { view -> webViews[tab.id] = view },
                     onPageStarted = { url ->
                         updateTab(tab.id) { it.copy(url = url) }
@@ -281,6 +304,8 @@ fun BrowserScreen() {
                     },
                     onPageFinished = { url ->
                         updateTab(tab.id) { it.copy(url = url) }
+                        if (tab.id == activeTabId) BrowserLibrary.addHistory(context, SavedPage(tab.title, url))
+                        historyVersion++
                         if (tab.id == activeTabId) { address = url; isLoading = false; progress = 1f }
                     },
                     onTitle = { title ->
@@ -328,6 +353,18 @@ fun BrowserScreen() {
             Spacer(Modifier.height(12.dp))
             SheetAction(Icons.Default.Add, "New tab", "Start a separate browsing session") { showMenu = false; addTab() }
             SheetAction(Icons.Default.Tab, "All tabs", "Switch between open pages") { showMenu = false; showTabs = true }
+            SheetAction(Icons.Default.BookmarkAdd, "Add bookmark", "Save the current website") {
+                showMenu = false
+                if (currentUrl.isNotBlank()) { BrowserLibrary.addBookmark(context, SavedPage(activeTab.title, currentUrl)); bookmarksVersion++ }
+            }
+            SheetAction(Icons.Default.Bookmarks, "Bookmarks", "Open your saved websites") { showMenu = false; showBookmarks = true; bookmarksVersion++ }
+            SheetAction(Icons.Default.History, "Browsing history", "Search pages you have visited") { showMenu = false; showHistory = true; historyVersion++ }
+            SheetAction(Icons.Default.Restore, "Recently closed", "Reopen a recently closed page") { showMenu = false; showRecentlyClosed = true; closedVersion++ }
+            SheetAction(Icons.Default.Folder, "Add tab to group", "Organize the current tab") { showMenu = false; groupNameInput = activeTab.groupName; showGroupDialog = true }
+            SheetToggleAction(Icons.Default.Computer, "Desktop site", "Request desktop versions of websites", desktopMode) { enabled -> desktopMode = enabled; webViews[activeTabId]?.settings?.userAgentString = if (enabled) WebSettings.getDefaultUserAgent(context).replace("; wv", "").replace(" Mobile", "") else WebSettings.getDefaultUserAgent(context); activeWebView?.reload() }
+            SheetToggleAction(Icons.Default.Article, "Reader mode", "Simplify supported article pages", readerMode) { enabled -> readerMode = enabled; if (enabled) activeWebView?.evaluateJavascript(READER_MODE_SCRIPT, null) else activeWebView?.reload() }
+            SheetAction(Icons.Default.FindInPage, "Find on page", "Search text on this website") { showMenu = false; showFindDialog = true }
+            SheetAction(Icons.Default.Translate, "Translate page", "Open Google Translate for this page") { showMenu = false; if (currentUrl.isNotBlank()) navigate("https://translate.google.com/translate?sl=auto&tl=en&u=" + URLEncoder.encode(currentUrl, "UTF-8")) }
             SheetToggleAction(
                 icon = Icons.Default.Shield,
                 title = "Block ads and trackers",
@@ -388,6 +425,31 @@ fun BrowserScreen() {
                     Text("Done")
                 }
             }
+        )
+    }
+
+    if (showBookmarks) BrowserLibraryDialog("Bookmarks", BrowserLibrary.bookmarks(context), onDismiss = { showBookmarks = false }, onOpen = { navigate(it); showBookmarks = false }, onRemove = { BrowserLibrary.removeBookmark(context, it); bookmarksVersion++ })
+    if (showHistory) BrowserLibraryDialog("Browsing history", BrowserLibrary.history(context), onDismiss = { showHistory = false }, onOpen = { navigate(it); showHistory = false }, onClear = { BrowserLibrary.clearHistory(context); historyVersion++ })
+    if (showRecentlyClosed) BrowserLibraryDialog("Recently closed", BrowserLibrary.recentlyClosed(context), onDismiss = { showRecentlyClosed = false }, onOpen = { navigate(it); showRecentlyClosed = false }, onClear = { BrowserLibrary.clearRecentlyClosed(context); closedVersion++ })
+
+    if (showGroupDialog) {
+        AlertDialog(
+            onDismissRequest = { showGroupDialog = false },
+            title = { Text("Tab group", color = foreground) },
+            text = { OutlinedTextField(value = groupNameInput, onValueChange = { groupNameInput = it }, label = { Text("Group name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { updateTab(activeTabId) { it.copy(groupName = groupNameInput.trim()) }; showGroupDialog = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showGroupDialog = false }) { Text("Cancel") } },
+            containerColor = surface
+        )
+    }
+    if (showFindDialog) {
+        AlertDialog(
+            onDismissRequest = { showFindDialog = false },
+            title = { Text("Find on page", color = foreground) },
+            text = { OutlinedTextField(value = findQuery, onValueChange = { findQuery = it; activeWebView?.findAllAsync(it) }, label = { Text("Find text") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { activeWebView?.findAllAsync(findQuery); showFindDialog = false }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { activeWebView?.clearMatches(); showFindDialog = false }) { Text("Clear") } },
+            containerColor = surface
         )
     }
 
@@ -645,6 +707,8 @@ private fun BrowserWebView(
     initialUrl: String,
     isActive: Boolean,
     adBlockingEnabled: Boolean,
+    desktopMode: Boolean,
+    readerMode: Boolean,
     onCreated: (WebView) -> Unit,
     onPageStarted: (String) -> Unit,
     onPageFinished: (String) -> Unit,
@@ -664,6 +728,7 @@ private fun BrowserWebView(
                 settings.allowContentAccess = false
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.setSupportMultipleWindows(false)
+                settings.userAgentString = if (desktopMode) WebSettings.getDefaultUserAgent(context).replace("; wv", "").replace(" Mobile", "") else WebSettings.getDefaultUserAgent(context)
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val scheme = request.url.scheme?.lowercase()
@@ -677,7 +742,7 @@ private fun BrowserWebView(
                         }
                     }
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { onPageStarted(url) }
-                    override fun onPageFinished(view: WebView, url: String) { onPageFinished(url) }
+                    override fun onPageFinished(view: WebView, url: String) { if (readerMode) view.evaluateJavascript(READER_MODE_SCRIPT, null); onPageFinished(url) }
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onProgressChanged(view: WebView, newProgress: Int) { onProgress(newProgress) }
@@ -690,6 +755,7 @@ private fun BrowserWebView(
             }
         },
         update = { view ->
+            view.settings.userAgentString = if (desktopMode) WebSettings.getDefaultUserAgent(view.context).replace("; wv", "").replace(" Mobile", "") else WebSettings.getDefaultUserAgent(view.context)
             view.visibility = if (isActive) View.VISIBLE else View.GONE
             if (view.parent == null) onCreated(view)
         }
